@@ -1,0 +1,271 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Taza – Puntaje SCA</title>
+  <meta name="description" content="Widget de puntaje en taza (SCA) para cafés de especialidad" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cpath d='M10 20h36a10 10 0 110 20H10V20z' fill='%237c3e0a'/%3E%3C/ svg%3E">
+  <!-- React 18 UMD + ReactDOM -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <!-- Babel (para interpretar JSX en el navegador). Adecuado para demos y cargas ligeras. -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+  <style>
+    html, body { height: 100%; }
+  </style>
+</head>
+<body class="min-h-screen bg-neutral-50 text-neutral-900">
+  <div class="max-w-6xl mx-auto p-4 md:p-8">
+    <div class="mb-4 flex items-center justify-between">
+      <h1 class="text-2xl font-semibold">Taza de puntaje (SCA) – Demo pública</h1>
+      <a class="text-sm underline text-neutral-600" href="#" onclick="window.print()">Imprimir</a>
+    </div>
+    <div id="root"></div>
+    <footer class="mt-8 text-xs text-neutral-500">
+      * Calculadora simplificada basada en la hoja SCA clásica. Para uso educativo/operativo.
+    </footer>
+  </div>
+
+  <script type="text/babel">
+    const { useMemo, useState } = React;
+
+    const ATTRS = [
+      { key: "fragranceAroma", label: "Fragancia/Aroma" },
+      { key: "flavor", label: "Sabor" },
+      { key: "aftertaste", label: "Retrogusto" },
+      { key: "acidity", label: "Acidez" },
+      { key: "body", label: "Cuerpo" },
+      { key: "balance", label: "Balance" },
+      { key: "overall", label: "Impresión Global" },
+    ];
+
+    function clamp(n, min, max) {
+      return Math.max(min, Math.min(max, n));
+    }
+
+    function classify(score) {
+      if (score >= 90) return { tag: "Outstanding", desc: "Sobresaliente", color: "bg-green-600" };
+      if (score >= 85) return { tag: "Excellent", desc: "Excelente", color: "bg-emerald-500" };
+      if (score >= 80) return { tag: "Very Good", desc: "Muy bueno", color: "bg-lime-500" };
+      if (score >= 60) return { tag: "Below Specialty", desc: "Debajo de especialidad", color: "bg-amber-500" };
+      return { tag: "Commercial", desc: "Comercial", color: "bg-orange-500" };
+    }
+
+    function KpiCard({ label, value }) {
+      return (
+        <div className="rounded-2xl border p-4">
+          <div className="text-sm text-neutral-500">{label}</div>
+          <div className="text-2xl font-semibold">{value}</div>
+        </div>
+      );
+    }
+
+    function CupGauge({ score }) {
+      const pct = clamp(score / 100, 0, 1);
+      const level = 140 - 120 * pct;
+      return (
+        <svg viewBox="0 0 240 180" className="w-full max-w-[340px]">
+          <ellipse cx="110" cy="170" rx="80" ry="8" fill="#e5e7eb" />
+          <path d="M180 55c20 0 35 15 35 35s-15 35-35 35" fill="none" stroke="#9ca3af" strokeWidth="10" strokeLinecap="round" />
+          <rect x="30" y="20" width="150" height="140" rx="14" ry="14" fill="#f8fafc" stroke="#9ca3af" strokeWidth="3" />
+          <defs>
+            <clipPath id="cupClip">
+              <rect x="30" y="20" width="150" height="140" rx="14" ry="14" />
+            </clipPath>
+          </defs>
+          <g clipPath="url(#cupClip)">
+            <rect x="30" y={level} width="150" height="200" fill="#7c3e0a" opacity="0.85" />
+            <rect x="30" y={level - 3} width="150" height="6" fill="#f1f5f9" opacity="0.9" />
+          </g>
+          <line x1="30" x2="180" y1={140 - 120 * 0.8} y2={140 - 120 * 0.8} stroke="#22c55e" strokeDasharray="4 4" />
+          <text x="185" y={144 - 120 * 0.8} fontSize="10" fill="#16a34a">80</text>
+          <text x="105" y="90" textAnchor="middle" fontSize="36" fontWeight="700" fill="#0f172a">{score.toFixed(2)}</text>
+          <text x="105" y="110" textAnchor="middle" fontSize="12" fill="#475569">Puntaje</text>
+        </svg>
+      );
+    }
+
+    function TazaPuntajeSCA() {
+      const [values, setValues] = useState(Object.fromEntries(ATTRS.map(a => [a.key, 8.0])));
+      const [nonUniformCups, setNonUniformCups] = useState(0);
+      const [uncleanCups, setUncleanCups] = useState(0);
+      const [notSweetCups, setNotSweetCups] = useState(0);
+      const [taints, setTaints] = useState(0);
+      const [faults, setFaults] = useState(0);
+
+      const uniformityScore = useMemo(() => clamp(10 - nonUniformCups * 2, 0, 10), [nonUniformCups]);
+      const cleanCupScore   = useMemo(() => clamp(10 - uncleanCups * 2, 0, 10), [uncleanCups]);
+      const sweetnessScore  = useMemo(() => clamp(10 - notSweetCups * 2, 0, 10), [notSweetCups]);
+
+      const positives = useMemo(() => {
+        const base = ATTRS.reduce((acc, a) => acc + Number(values[a.key] || 0), 0);
+        return base + uniformityScore + cleanCupScore + sweetnessScore; // 10 componentes
+      }, [values, uniformityScore, cleanCupScore, sweetnessScore]);
+
+      const defects = useMemo(() => taints * 2 + faults * 4, [taints, faults]);
+      const total = useMemo(() => clamp(Number((positives - defects).toFixed(2)), 0, 100), [positives, defects]);
+      const cls = classify(total);
+
+      const resetAll = () => {
+        setValues(Object.fromEntries(ATTRS.map(a => [a.key, 8.0])));
+        setNonUniformCups(0);
+        setUncleanCups(0);
+        setNotSweetCups(0);
+        setTaints(0);
+        setFaults(0);
+      };
+
+      const copySummary = async () => {
+        const text = 
+          `Puntaje en taza (SCA)\n` +
+          ATTRS.map(a => `- ${a.label}: ${values[a.key].toFixed(2)}`).join("\\n") +
+          `\\n- Uniformidad: ${uniformityScore.toFixed(2)} (tazas no uniformes: ${nonUniformCups})` +
+          `\\n- Taza limpia: ${cleanCupScore.toFixed(2)} (tazas no limpias: ${uncleanCups})` +
+          `\\n- Dulzor: ${sweetnessScore.toFixed(2)} (tazas sin dulzor: ${notSweetCups})` +
+          `\\n- Defectos: taints=${taints} (x2), faults=${faults} (x4) -> ${defects}` +
+          `\\nTOTAL: ${total}\\nClasificación: ${cls.tag} – ${cls.desc}`;
+        try {
+          await navigator.clipboard.writeText(text);
+          alert("Resumen copiado al portapapeles.");
+        } catch (e) {
+          console.error(e);
+          alert("No se pudo copiar. Intenta manualmente.");
+        }
+      };
+
+      return (
+        <div className="w-full grid grid-cols-1 lg:grid-cols-2 gap-6">
+          {/* Panel de controles */}
+          <div className="bg-white rounded-2xl shadow-sm p-5 border border-neutral-200">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-xl font-semibold">Configuración</h2>
+              <div className="flex items-center gap-2">
+                <button onClick={resetAll} className="px-3 py-1.5 rounded-xl border border-neutral-300 hover:bg-neutral-100">Reiniciar</button>
+                <button onClick={copySummary} className="px-3 py-1.5 rounded-xl bg-neutral-900 text-white hover:bg-neutral-800">Copiar resumen</button>
+              </div>
+            </div>
+            <p className="text-sm text-neutral-600 mb-4">Ajusta los atributos. Las tazas con defecto restan a Uniformidad/Taza limpia/Dulzor. Los <em>taints</em> (−2) y <em>faults</em> (−4) restan al total.</p>
+            <div className="space-y-5">
+              {ATTRS.map(a => (
+                <div key={a.key}>
+                  <div className="flex items-center justify-between">
+                    <label className="font-medium">{a.label}</label>
+                    <input
+                      type="number"
+                      min={6}
+                      max={10}
+                      step={0.25}
+                      value={values[a.key]}
+                      onChange={(e) => setValues(v => ({ ...v, [a.key]: clamp(Number(e.target.value), 6, 10) }))}
+                      className="w-24 text-right px-2 py-1 border rounded-lg"
+                    />
+                  </div>
+                  <input
+                    type="range"
+                    min={6}
+                    max={10}
+                    step={0.25}
+                    value={values[a.key]}
+                    onChange={(e) => setValues(v => ({ ...v, [a.key]: Number(e.target.value) }))}
+                    className="w-full"
+                  />
+                </div>
+              ))}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+                <div className="p-3 rounded-xl border">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-medium">Uniformidad</span>
+                    <span className="text-sm px-2 py-0.5 rounded-full bg-neutral-100">{uniformityScore.toFixed(2)}</span>
+                  </div>
+                  <label className="text-sm text-neutral-600">Tazas con defecto</label>
+                  <input type="range" min={0} max={5} step={1} value={nonUniformCups}
+                    onChange={(e)=>setNonUniformCups(Number(e.target.value))} className="w-full"/>
+                  <div className="text-sm text-neutral-700">{nonUniformCups} / 5</div>
+                </div>
+                <div className="p-3 rounded-xl border">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-medium">Taza limpia</span>
+                    <span className="text-sm px-2 py-0.5 rounded-full bg-neutral-100">{cleanCupScore.toFixed(2)}</span>
+                  </div>
+                  <label className="text-sm text-neutral-600">Tazas con defecto</label>
+                  <input type="range" min={0} max={5} step={1} value={uncleanCups}
+                    onChange={(e)=>setUncleanCups(Number(e.target.value))} className="w-full"/>
+                  <div className="text-sm text-neutral-700">{uncleanCups} / 5</div>
+                </div>
+                <div className="p-3 rounded-xl border">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-medium">Dulzor</span>
+                    <span className="text-sm px-2 py-0.5 rounded-full bg-neutral-100">{sweetnessScore.toFixed(2)}</span>
+                  </div>
+                  <label className="text-sm text-neutral-600">Tazas con defecto</label>
+                  <input type="range" min={0} max={5} step={1} value={notSweetCups}
+                    onChange={(e)=>setNotSweetCups(Number(e.target.value))} className="w-full"/>
+                  <div className="text-sm text-neutral-700">{notSweetCups} / 5</div>
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="p-3 rounded-xl border">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-medium">Taints (x2)</span>
+                    <span className="text-sm px-2 py-0.5 rounded-full bg-neutral-100">-{(taints*2).toFixed(0)}</span>
+                  </div>
+                  <input type="range" min={0} max={5} step={1} value={taints}
+                    onChange={(e)=>setTaints(Number(e.target.value))} className="w-full"/>
+                  <div className="text-sm text-neutral-700">{taints} ocurrencia(s)</div>
+                </div>
+                <div className="p-3 rounded-xl border">
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="font-medium">Faults (x4)</span>
+                    <span className="text-sm px-2 py-0.5 rounded-full bg-neutral-100">-{(faults*4).toFixed(0)}</span>
+                  </div>
+                  <input type="range" min={0} max={5} step={1} value={faults}
+                    onChange={(e)=>setFaults(Number(e.target.value))} className="w-full"/>
+                  <div className="text-sm text-neutral-700">{faults} ocurrencia(s)</div>
+                </div>
+              </div>
+            </div>
+          </div>
+          {/* Panel visual de la taza y resumen */}
+          <div className="bg-white rounded-2xl shadow-sm p-5 border border-neutral-200 flex flex-col">
+            <div className="flex items-center justify-between mb-4">
+              <h2 className="text-lg font-semibold">Visual de Taza</h2>
+              <Tag score={total} />
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-center">
+              <div className="flex justify-center">
+                <CupGauge score={total} />
+              </div>
+              <div className="space-y-3">
+                <div className="rounded-2xl border p-4">
+                  <div className="text-sm text-neutral-500">Puntaje total</div>
+                  <div className="text-5xl font-bold leading-none">{total.toFixed(2)}</div>
+                  <div className="text-xs text-neutral-500 mt-1">≥ 80.00 = Especialidad</div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <KpiCard label="Positivos" value={positives.toFixed(2)} />
+                  <KpiCard label="Defectos" value={`-${defects.toFixed(0)}`} />
+                </div>
+                <div className="rounded-2xl border p-4 text-sm">
+                  <div className="flex items-center justify-between"><span>Uniformidad</span><span className="font-semibold">{uniformityScore.toFixed(2)}</span></div>
+                  <div className="flex items-center justify-between"><span>Taza limpia</span><span className="font-semibold">{cleanCupScore.toFixed(2)}</span></div>
+                  <div className="flex items-center justify-between"><span>Dulzor</span><span className="font-semibold">{sweetnessScore.toFixed(2)}</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    function Tag({ score }) {
+      const c = classify(score);
+      return <div className={`text-xs px-2 py-1 rounded-full text-white ${c.color}`}>{c.tag} · {c.desc}</div>;
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById("root"));
+    root.render(<TazaPuntajeSCA />);
+  </script>
+</body>
+</html>
